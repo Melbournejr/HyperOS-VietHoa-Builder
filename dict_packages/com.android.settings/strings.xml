@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_label">Cài đặt</string>
+    <string name="wifi_settings">WLAN &amp; Mạng</string>
+    <string name="bluetooth_settings">Bluetooth</string>
+    <string name="display_settings">Hiển thị &amp; Độ sáng</string>
+    <string name="sound_settings">Âm thanh &amp; Rung</string>
+    <string name="battery_settings">Pin &amp; Hiệu suất</string>
+</resources>

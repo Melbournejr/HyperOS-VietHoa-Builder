@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_settings_wifi_label">Wi-Fi</string>
+    <string name="quick_settings_bluetooth_label">Bluetooth</string>
+    <string name="quick_settings_flashlight_label">Đèn pin</string>
+    <string name="quick_settings_airplane_mode_label">Chế độ máy bay</string>
+</resources>
