@@ -1,6 +1,7 @@
 package com.melbournejr.hyperosviethoa.core
 
 import android.content.Context
+import android.net.Uri
 import android.os.Environment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,7 +31,8 @@ class MtzBuilderEngine(private val context: Context) {
         themeTitle: String,
         author: String,
         uiVersion: String,
-        selectedPackages: List<String>
+        selectedPackages: List<String>,
+        baseMtzUri: Uri? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
             val workDir = File(context.cacheDir, "mtz_work").apply {
@@ -38,44 +40,69 @@ class MtzBuilderEngine(private val context: Context) {
                 mkdirs()
             }
 
-            // 1. Tạo description.xml chuẩn HyperOS
-            val descXml = """
-                <?xml version="1.0" encoding="UTF-8"?>
-                <MIUI-Theme>
-                    <title>$themeTitle</title>
-                    <designer>$author</designer>
-                    <author>$author</author>
-                    <version>1.0</version>
-                    <uiVersion>$uiVersion</uiVersion>
-                </MIUI-Theme>
-            """.trimIndent()
-            File(workDir, "description.xml").writeText(descXml, Charsets.UTF_8)
+            // Nếu người dùng chọn file .mtz gốc -> Giải nén toàn bộ ra workDir để giữ nguyên icon/giao diện
+            if (baseMtzUri != null) {
+                val tempBaseFile = File(context.cacheDir, "base_input.mtz")
+                context.contentResolver.openInputStream(baseMtzUri)?.use { input ->
+                    tempBaseFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                ZipFile(tempBaseFile).extractAll(workDir.absolutePath)
+                tempBaseFile.delete()
+            } else {
+                // Tạo mới description.xml chuẩn HyperOS nếu dựng theme độc lập
+                val descXml = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <MIUI-Theme>
+                        <title>$themeTitle</title>
+                        <designer>$author</designer>
+                        <author>$author</author>
+                        <version>1.1</version>
+                        <uiVersion>$uiVersion</uiVersion>
+                    </MIUI-Theme>
+                """.trimIndent()
+                File(workDir, "description.xml").writeText(descXml, Charsets.UTF_8)
+            }
 
-            // 2. Tạo từng module con (ZIP không đuôi)
+            // Chèn hoặc gộp từng module tiếng Việt vào workDir
             val dictDir = File(context.filesDir, "dict_packages")
             for (pkg in selectedPackages) {
                 val sourceStrings = File(dictDir, "$pkg/strings.xml")
-                val xmlContent = if (sourceStrings.exists()) {
-                    sourceStrings.readText(Charsets.UTF_8)
-                } else {
-                    """<?xml version="1.0" encoding="utf-8"?><resources></resources>"""
+                if (!sourceStrings.exists()) continue
+                val xmlContent = sourceStrings.readText(Charsets.UTF_8)
+
+                val modTemp = File(workDir, "temp_$pkg").apply { mkdirs() }
+                val existingModFile = File(workDir, pkg)
+
+                // Nếu theme gốc đã có sẵn module này (ví dụ icon SystemUI), giải nén ra để gộp chung
+                if (existingModFile.exists() && existingModFile.isFile) {
+                    try {
+                        ZipFile(existingModFile).extractAll(modTemp.absolutePath)
+                    } catch (_: Exception) { }
+                    existingModFile.delete()
                 }
 
-                val modTemp = File(workDir, "temp_$pkg")
+                // Ghi đè strings.xml tiếng Việt vào cả 3 nhánh ngôn ngữ
                 listOf("values", "values-zh-rCN", "values-zh-rTW").forEach { lang ->
                     val langDir = File(modTemp, "res/$lang").apply { mkdirs() }
                     File(langDir, "strings.xml").writeText(xmlContent, Charsets.UTF_8)
                 }
 
-                val modZipFile = File(workDir, pkg)
-                ZipFile(modZipFile).addFolder(File(modTemp, "res"))
+                // Đóng gói lại thành file module không đuôi
+                val modZip = ZipFile(existingModFile)
+                modTemp.listFiles()?.forEach { f ->
+                    if (f.isDirectory) modZip.addFolder(f) else modZip.addFile(f)
+                }
                 modTemp.deleteRecursively()
             }
 
-            // 3. Đóng gói file .mtz tổng vào thư mục Download
-            val outDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HyperOS_VietHoa").apply { mkdirs() }
+            // Xuất file .mtz tổng vào thư mục Download/HyperOS_VietHoa
+            val outDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "HyperOS_VietHoa"
+            ).apply { mkdirs() }
+            val prefix = if (baseMtzUri != null) "Merged_" else ""
             val safeName = themeTitle.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            val outMtz = File(outDir, "${safeName}_v$uiVersion.mtz").apply { if (exists()) delete() }
+            val outMtz = File(outDir, "${prefix}${safeName}_v$uiVersion.mtz").apply { if (exists()) delete() }
 
             val finalZip = ZipFile(outMtz)
             workDir.listFiles()?.forEach { file ->
